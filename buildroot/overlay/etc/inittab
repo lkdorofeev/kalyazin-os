@@ -1,0 +1,9 @@
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mount -t sysfs sysfs /sys
+::sysinit:/bin/mount -t tmpfs -o nosuid,nodev,size=6m,mode=0755 tmpfs /run
+::sysinit:/bin/mount -t tmpfs -o nosuid,nodev,size=10m,mode=1777 tmpfs /tmp
+::sysinit:/etc/init.d/board
+::respawn:/sbin/mdev -df
+tty1::respawn:/usr/sbin/start-desktop
+::shutdown:/bin/sync
+::shutdown:/bin/umount -a -r

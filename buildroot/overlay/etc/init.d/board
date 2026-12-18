@@ -1,0 +1,27 @@
+#!/bin/sh
+# Single-seat development profile. Only a prepared kernel and matching
+# driver tree can bring up the panel. Never touch boot or flash partitions.
+set -eu
+umask 022
+hostname kalyazin
+mkdir -p /run/smart /run/lock /dev/pts /dev/shm
+mount -t devpts -o gid=5,mode=0620,nosuid,noexec devpts /dev/pts
+mount -t tmpfs -o mode=1777,size=3m,nosuid,nodev tmpfs /dev/shm
+chown 1000:1000 /run/smart
+chmod 700 /run/smart
+ip link set lo up
+# Generate the list from the original modules.dep, leaving each .ko byte-for-byte intact.
+KDIR=/lib/modules/$(uname -r)
+while IFS= read -r mod; do
+    case "$mod" in kernel/*.ko) ;; *) continue;; esac
+    obj=${mod##*/}
+    name=$(echo "${obj%.ko}" | tr '-' '_')
+    [ -d "/sys/module/$name" ] || insmod "$KDIR/$mod" >>/run/module.log 2>&1 || echo "$mod" >>/run/module.fail
+done < /etc/modules.boot
+mdev -s
+# Device permissions are restricted to the one local desktop seat.
+for n in /dev/fb0 /dev/dri/card0 /dev/tty1 /dev/tty8 /dev/input/event* /dev/snd/*; do
+    [ -c "$n" ] || continue
+    chgrp 1000 "$n"
+    chmod 660 "$n"
+done

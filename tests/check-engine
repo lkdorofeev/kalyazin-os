@@ -1,0 +1,50 @@
+#!/bin/sh
+# Mineclonia ARMv5, modified 2026-12-18.
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Inspect the linked file before stripping and the actual file at delivery.
+# A cache-size check is a bound on footprint, never proof of residency.
+set -eu
+cross=$1
+elf=$2
+out=$3
+test -s "$elf"
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+"${cross}size" "$elf" >"$d/size"
+"${cross}objdump" -d "$elf" >"$d/code"
+"${cross}nm" -u "$elf" >"$d/undefined"
+"${cross}nm" "$elf" >"$d/symbols"
+"${cross}readelf" -hAW "$elf" >"$d/arch"
+if ! grep -q 'Machine: *ARM' "$d/arch" || grep -Eq 'hard-float|Tag_ABI_VFP_args|Tag_FP_arch' "$d/arch"; then
+    cat "$d/arch" >&2; exit 1
+fi
+if test -s "$d/undefined" || grep -E '[[:space:]](v[a-z0-9.]+|f(add|sub|mul|div|mov|ld|st|cmp|sqrt)[.a-z0-9]*|[su]div|mcrr?|mrr?c|cdp)[[:space:]]' "$d/code" ||
+   grep -E ' (__aeabi_([a-z]*div|[fd](add|sub|mul|div|2|cmp|neg)|[a-z]*2[fd])|__.*(df|sf)[23]|__libc_|memcpy$|printf$|malloc$)' "$d/symbols"; then
+    cat "$d/undefined" >&2
+    echo 'Freestanding integer ARMv5TE check failed' >&2;exit 2
+fi
+# A small integer memset is provided by loop.S. The link map must not
+# introduce a standard C runtime, even for a compiler-generated zero fill.
+test -s "$out.map"
+if grep -Eq '(^|/|[[:space:]])(libc[.]|libm[.]|crt[^/[:space:]]*[.]o)' "$out.map";then
+    echo 'Unexpected runtime object' >&2; exit 2
+fi
+read_size=$(tail -1 "$d/size")
+set -- $read_size
+text=$1; writable=$(($2+$3))
+"${cross}strip" -s -R .comment -R .ARM.attributes -o "$d/bin" "$elf"
+if test "$(wc -c <"$d/bin")" -gt 14336;then
+    "${cross}strip" -s --strip-section-headers -o "$d/bin" "$elf"
+fi
+"${cross}readelf" -lW "$d/bin" >"$d/program"
+if grep -Eq 'INTERP|DYNAMIC|RWE' "$d/program";then cat "$d/program" >&2;exit 3;fi
+bytes=$(wc -c <"$d/bin")
+cat "$d/size"
+printf 'engine_file_bytes=%d text_rodata=%d static_writable=%d\n' "$bytes" "$text" "$writable"
+if test "$bytes" -gt 14336 || test "$text" -gt 14336 || test "$writable" -gt 12288;then
+    echo 'ARM926 renderer budget exceeded' >&2;exit 4
+fi
+chmod 755 "$d/bin"
+mv "$d/bin" "$out"

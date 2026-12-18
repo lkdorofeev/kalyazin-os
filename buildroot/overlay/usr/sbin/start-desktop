@@ -1,0 +1,10 @@
+#!/bin/sh
+export HOME=/home/guest USER=guest LOGNAME=guest TERM=linux
+cd "$HOME" || exit 1
+umask 077
+if [ ! -c /dev/fb0 ]; then
+    echo 'Waiting for the Smartbook framebuffer'
+    sleep 10
+    exit 1
+fi
+/usr/bin/desktop-session || sleep 3
